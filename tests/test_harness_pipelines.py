@@ -4,10 +4,16 @@ The YAML is the source of truth (applied through the Harness MCP tools), so
 these tests pin the shape the runbook depends on: literal identifiers, step
 order, cache keys, the branch guard on the publish step, no hard-coded format
 slugs, and no plain-text secrets.
+
+The pipelines run in the Harness account behind the `harness3` CLI profile.
+GitHub access goes through one GitHub App: its project-level connector clones
+the repo, and scripts/github_app_token.sh mints a short-lived write token
+from the same App key for the release upload and the manifest push.
 """
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
 import yaml
@@ -18,8 +24,15 @@ from config import FORMATS, format_region
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 HARNESS = REPO_ROOT / ".harness"
-CODEBASE_CONNECTOR = "account.Github_OAuth_1784959546725"
-TOKEN_SECRET = "account.harnessoauthaccesstoken_github_1784959546428"
+CODEBASE_CONNECTOR = "github_appraisehq"
+REPO_NAME = "tcg-scout"  # the connector URL is https://github.com/dtsong
+APP_KEY_SECRET = "github_app_appraisehq"
+APP_ENV = {
+    "GITHUB_APP_PRIVATE_KEY": f'<+secrets.getValue("{APP_KEY_SECRET}")>',
+    "GITHUB_APP_ID": "5933354",
+    "GITHUB_APP_INSTALLATION_ID": "186048909",
+}
+TOKEN_SCRIPT = "scripts/github_app_token.sh"
 
 
 def _load(relative: str) -> dict:
@@ -49,7 +62,7 @@ class TestScrapePipeline:
         assert self.pipeline["orgIdentifier"] == "default"
         codebase = self.pipeline["properties"]["ci"]["codebase"]
         assert codebase["connectorRef"] == CODEBASE_CONNECTOR
-        assert codebase["repoName"] == "dtsong/tcg-scout"
+        assert codebase["repoName"] == REPO_NAME
 
     def test_runs_on_harness_cloud_linux(self):
         stage = self.pipeline["stages"][0]["stage"]["spec"]
@@ -129,16 +142,24 @@ class TestScrapePipeline:
         assert "uv run scout release-check" in command
         assert command.index("release-check") < command.index("--region jp")
 
-    def test_publish_step_guards_on_main_and_uses_the_account_secret(self):
+    def test_publish_step_guards_on_main_and_mints_an_app_token(self):
         publish = next(s for s in self.steps if s["identifier"] == "publish")
         env = publish["spec"]["envVariables"]
-        assert env["GITHUB_TOKEN"] == f'<+secrets.getValue("{TOKEN_SECRET}")>'
+        assert {k: env[k] for k in APP_ENV} == APP_ENV
+        assert "GITHUB_TOKEN" not in env, "the token is minted in the step, not stored"
         assert env["BRANCH"] == "<+codebase.branch>"
         command = publish["spec"]["command"]
-        assert 'if [ "$BRANCH" != "main" ]' in command
-        assert "publish_data_release.py publish" in command
+        guard = command.index('if [ "$BRANCH" != "main" ]')
+        assert guard < command.index(TOKEN_SCRIPT), "no token is minted off main"
+        assert command.index(TOKEN_SCRIPT) < command.index("publish_data_release.py publish")
         assert "git add web/data-manifest.json" in command
         assert "HEAD:main" in command
+
+    def test_push_keeps_the_unmasked_token_out_of_urls(self):
+        """Harness masks only its own secrets; a minted token in a URL can leak in logs."""
+        command = next(s for s in self.steps if s["identifier"] == "publish")["spec"]["command"]
+        assert "@github.com" not in command
+        assert "extraheader" in command
 
     def test_validate_blocks_on_active_formats_only(self):
         """Frozen exports are restored, not rebuilt, so their findings must not stop publishing."""
@@ -154,8 +175,11 @@ class TestScrapePipeline:
 
     def test_bootstrap_restores_before_scraping(self):
         bootstrap = next(s for s in self.steps if s["identifier"] == "bootstrap")
-        assert "publish_data_release.py restore" in bootstrap["spec"]["command"]
-        assert "GITHUB_TOKEN" in bootstrap["spec"]["envVariables"]
+        command = bootstrap["spec"]["command"]
+        assert "publish_data_release.py restore" in command
+        assert command.index(TOKEN_SCRIPT) < command.index("publish_data_release.py restore")
+        env = bootstrap["spec"]["envVariables"]
+        assert {k: env[k] for k in APP_ENV} == APP_ENV
 
     def test_restore_from_release_flag_drops_cached_state_first(self):
         variables = {v["name"]: v for v in self.pipeline["variables"]}
@@ -173,6 +197,27 @@ class TestScrapePipeline:
         text = (HARNESS / "pipelines" / "scrape.yaml").read_text(encoding="utf-8")
         for marker in ("ghp_", "gho_", "ghs_", "github_pat_", "pat."):
             assert marker not in text
+
+
+class TestGithubAppTokenScript:
+    def test_script_is_valid_bash(self):
+        subprocess.run(["bash", "-n", str(REPO_ROOT / TOKEN_SCRIPT)], check=True)
+
+    def test_token_is_scoped_to_this_repo_with_contents_write_only(self):
+        text = (REPO_ROOT / TOKEN_SCRIPT).read_text(encoding="utf-8")
+        assert "GITHUB_APP_REPO:-tcg-scout" in text
+        assert '\\"permissions\\":{\\"contents\\":\\"write\\"}' in text
+
+    def test_fails_without_the_app_key(self):
+        result = subprocess.run(
+            ["bash", str(REPO_ROOT / TOKEN_SCRIPT)],
+            env={"PATH": "/usr/bin:/bin"},
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode != 0
+        assert "GITHUB_APP_PRIVATE_KEY is not set" in result.stderr
+        assert result.stdout == ""
 
 
 class TestScrapeTrigger:
@@ -218,7 +263,7 @@ class TestVerifyPipeline:
         assert self.pipeline["identifier"] == "scout_verify"
         codebase = self.pipeline["properties"]["ci"]["codebase"]
         assert codebase["connectorRef"] == CODEBASE_CONNECTOR
-        assert codebase["repoName"] == "dtsong/tcg-scout"
+        assert codebase["repoName"] == REPO_NAME
 
     def test_runs_on_the_cheapest_cloud_machine(self):
         stage = self.pipeline["stages"][0]["stage"]["spec"]
@@ -266,6 +311,7 @@ class TestVerifyTrigger:
         assert webhook["type"] == "Github"
         assert webhook["spec"]["type"] == "Push"
         assert webhook["spec"]["spec"]["connectorRef"] == CODEBASE_CONNECTOR
+        assert webhook["spec"]["spec"]["repoName"] == REPO_NAME
         assert webhook["spec"]["spec"]["autoAbortPreviousExecutions"] is True
         conditions = webhook["spec"]["spec"]["payloadConditions"]
         assert {"key": "targetBranch", "operator": "Equals", "value": "main"} in conditions

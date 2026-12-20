@@ -145,7 +145,7 @@ FORMATS = {
     },
 }
 
-DEFAULT_FORMAT = "storm-emeralda"
+DEFAULT_FORMAT = "hadou-seeker"
 
 
 def format_region(format_slug: str) -> str:

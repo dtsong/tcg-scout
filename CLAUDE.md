@@ -39,10 +39,12 @@
 
 ### Pipelines (Harness)
 
-- Source of truth is `.harness/` (v0 YAML), applied through the Harness MCP tools; `tests/test_harness_pipelines.py` pins the shape
+- Source of truth is `.harness/` (v0 YAML), applied with the Harness CLI profile `harness3` (`harness update pipeline <id> --profile=harness3 -f <file>`); `tests/test_harness_pipelines.py` pins the shape
 - `scout_scrape` (`.harness/pipelines/scrape.yaml`): daily 06:00 UTC on Harness Cloud, trigger `scout_scrape_daily`. Bootstraps from the GitHub Release, scrapes active JP formats, exports, validates, publishes, commits `web/data-manifest.json` as `harness-scrape[bot]`
 - `scout_verify` (`.harness/pipelines/verify.yaml`): on push to main, runs ruff, pytest, tsc, eslint, vitest (no Playwright, credit budget)
-- Account `jKE_O7LaTmaV8BCJt1ic7w`, org `default`, project `default_project`; Free plan, 2000 credits/month. Linux bills per minute by size: xsmall 1, small 2, medium 4 (the default). Both scout pipelines pin `size: xsmall`
+- Account `t3hF1WDtSxaMeIJE_EAy-w` (CLI profile `harness3`), org `default`, project `default_project`; Free plan, 2000 credits/month. Linux bills per minute by size: xsmall 1, small 2, medium 4 (the default). Both scout pipelines pin `size: xsmall`
+- GitHub access uses one GitHub App (App ID 5933354, installation 186048909 on `dtsong`, selected repos). The project connector `github_appraisehq` clones the repo (`repoName: tcg-scout`). `scripts/github_app_token.sh` mints a 1 h token (contents:write, this repo only) from the file secret `github_app_appraisehq` for the release upload and the manifest push. A new repo needs adding to the App installation on GitHub first
+- Migrated from account `jKE_O7LaTmaV8BCJt1ic7w` (profile `candidate-labs`) on 2026-12-20. The old `scout_*` pipelines remain there with their triggers disabled
 - Harness Cloud expires a stage at 30 minutes, whatever the YAML timeout says. The scrape step timeout is 24m to leave room for setup, validate, publish and the cache save. Run 74 (2026-11-25) expired on this cap.
 - Exports run inside `db.snapshot_open_views`, which copies the dedup views into TEMP tables. Without it, the card export took about 6 s per card.
 - State between runs: stage-level Cache Intelligence (key `scout-state`) plus the release; run with `restore_from_release: "true"` to rebuild from the release
@@ -57,9 +59,9 @@ source ~/.nvm/nvm.sh && nvm use default --silent && <command>
 ## Databases
 
 - One SQLite DB per format slug in `config.FORMATS` (`data/<slug>.db`); status derives from `dataset_end` via `is_format_frozen`
-- **Active (2026-27 season, from 2026-09):** `storm-emeralda.db` (JP, M6 Storm Emeralda legal 2026-08-14, until M7 Hadou Seeker legality 2026-12-11), `tpci-standard-2027.db` (TPCi 2026-27 season, regulation H-I-J; end date is a placeholder until the 2027 rotation is announced)
-- **Next JP format:** `hadou-seeker.db` (M7, legal 2026-12-11 to 2027-06-03). Upcoming JP products live in `config.JP_SET_RELEASES`; `tests/test_release_schedule.py` pins JP format windows to them, and `scout release-check` (first command of the scrape step) fails the run once a format-starting set is legal with no format
-- **Frozen:** `nihil-zero.db`, `ninja-spinner.db`, `abyss-eye.db` (JP, ended 2026-08-13), `tpci-standard.db` (2025-26 season incl. Worlds 2026), `tpci-standard-2025.db`, `tpci-standard-2024.db`, plus legacy `scout.db`
+- **Active (2026-27 season):** `hadou-seeker.db` (JP, M7 Hadou Seeker legal 2026-12-11 to 2027-06-03; `DEFAULT_FORMAT`), `tpci-standard-2027.db` (TPCi 2026-27 season, regulation H-I-J; end date is a placeholder until the 2027 rotation is announced)
+- **JP rotation:** upcoming JP products live in `config.JP_SET_RELEASES`; `tests/test_release_schedule.py` pins JP format windows to them, and `scout release-check` (first command of the scrape step) fails the run once a format-starting set is legal with no format
+- **Frozen:** `storm-emeralda.db` (JP, ended 2026-12-10), `nihil-zero.db`, `ninja-spinner.db`, `abyss-eye.db` (JP, ended 2026-08-13), `tpci-standard.db` (2025-26 season incl. Worlds 2026), `tpci-standard-2025.db`, `tpci-standard-2024.db`, plus legacy `scout.db`
 - The scrape pipeline derives the active/frozen split from `scout formats-list --status active|frozen`, so rotation only touches `config.FORMATS`; `tests/test_harness_pipelines.py` guards that no slug is hard-coded. Empty active formats (no placements yet) export nothing and appear as `"upcoming"` in `formats.json`.
 - JP set legality convention: a JP set is tournament-legal two weeks after release; format boundaries follow that date
 - `scraper/pokemon_jp_api.py` must use `curl_cffi` with Chrome impersonation (Cloudflare fingerprints TLS; plain httpx gets 403)

@@ -13,8 +13,9 @@ pipeline:
   properties:
     ci:
       codebase:
-        connectorRef: account.Github_OAuth_1784959546725
-        repoName: dtsong/tcg-scout
+        # Project-level GitHub App connector (account URL https://github.com/dtsong).
+        connectorRef: github_appraisehq
+        repoName: tcg-scout
         build: <+input>
   stages:
     - stage:
