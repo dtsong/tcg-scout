@@ -12,7 +12,7 @@ trigger:
       spec:
         type: Push
         spec:
-          connectorRef: github_appraisehq
+          connectorRef: account.github_app
           autoAbortPreviousExecutions: true
           payloadConditions:
             - key: targetBranch

@@ -12,8 +12,8 @@ pipeline:
   properties:
     ci:
       codebase:
-        # Project-level GitHub App connector (account URL https://github.com/dtsong).
-        connectorRef: github_appraisehq
+        # Account-level GitHub App connector (account URL https://github.com/dtsong).
+        connectorRef: account.github_app
         repoName: tcg-scout
         build: <+input>
   variables:
@@ -64,7 +64,7 @@ pipeline:
                   spec:
                     shell: Bash
                     envVariables:
-                      GITHUB_APP_PRIVATE_KEY: <+secrets.getValue("github_app_appraisehq")>
+                      GITHUB_APP_PRIVATE_KEY: <+secrets.getValue("account.github_app_key")>
                       GITHUB_APP_ID: "5933354"
                       GITHUB_APP_INSTALLATION_ID: "186048909"
                       RESTORE_FROM_RELEASE: <+pipeline.variables.restore_from_release>
@@ -176,7 +176,7 @@ pipeline:
                     shell: Bash
                     envVariables:
                       BRANCH: <+codebase.branch>
-                      GITHUB_APP_PRIVATE_KEY: <+secrets.getValue("github_app_appraisehq")>
+                      GITHUB_APP_PRIVATE_KEY: <+secrets.getValue("account.github_app_key")>
                       GITHUB_APP_ID: "5933354"
                       GITHUB_APP_INSTALLATION_ID: "186048909"
                     command: |

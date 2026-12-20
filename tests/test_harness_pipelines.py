@@ -6,7 +6,7 @@ order, cache keys, the branch guard on the publish step, no hard-coded format
 slugs, and no plain-text secrets.
 
 The pipelines run in the Harness account behind the `harness3` CLI profile.
-GitHub access goes through one GitHub App: its project-level connector clones
+GitHub access goes through one GitHub App: its account-level connector clones
 the repo, and scripts/github_app_token.sh mints a short-lived write token
 from the same App key for the release upload and the manifest push.
 """
@@ -24,9 +24,9 @@ from config import FORMATS, format_region
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 HARNESS = REPO_ROOT / ".harness"
-CODEBASE_CONNECTOR = "github_appraisehq"
+CODEBASE_CONNECTOR = "account.github_app"
 REPO_NAME = "tcg-scout"  # the connector URL is https://github.com/dtsong
-APP_KEY_SECRET = "github_app_appraisehq"
+APP_KEY_SECRET = "account.github_app_key"
 APP_ENV = {
     "GITHUB_APP_PRIVATE_KEY": f'<+secrets.getValue("{APP_KEY_SECRET}")>',
     "GITHUB_APP_ID": "5933354",
