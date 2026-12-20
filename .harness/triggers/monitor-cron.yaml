@@ -1,0 +1,30 @@
+trigger:
+  name: twice daily 0300 and 1500 UTC
+  identifier: scout_monitor_twice_daily
+  enabled: true
+  orgIdentifier: default
+  projectIdentifier: default_project
+  pipelineIdentifier: scout_monitor
+  source:
+    type: Scheduled
+    spec:
+      type: Cron
+      spec:
+        expression: 0 3,15 * * *
+  inputYaml: |
+    pipeline:
+      identifier: scout_monitor
+      variables:
+        - name: wait_seconds
+          type: String
+          value: "0"
+        - name: smoke_attempts
+          type: String
+          value: "1"
+      properties:
+        ci:
+          codebase:
+            build:
+              type: branch
+              spec:
+                branch: main

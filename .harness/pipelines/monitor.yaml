@@ -1,0 +1,64 @@
+pipeline:
+  name: scout monitor
+  identifier: scout_monitor
+  projectIdentifier: default_project
+  orgIdentifier: default
+  tags:
+    app: tcg-scout
+  description: >-
+    Checks that the scrape published recently (web/data-manifest.json on main)
+    and that scout.trainerlab.io serves fresh data on its live pages. Runs
+    twice a day and after every manifest push. A failed run is the alert:
+    notification rules route it to Discord.
+  properties:
+    ci:
+      codebase:
+        # Account-level GitHub App connector (account URL https://github.com/dtsong).
+        connectorRef: account.github_app
+        repoName: tcg-scout
+        depth: 1
+        build: <+input>
+  variables:
+    - name: wait_seconds
+      type: String
+      description: Seconds to wait before checking, so a Vercel deploy can finish.
+      value: <+input>.default(0)
+    - name: smoke_attempts
+      type: String
+      description: Smoke-test attempts, 60 s apart.
+      value: <+input>.default(1)
+  stages:
+    - stage:
+        name: Monitor
+        identifier: monitor
+        type: CI
+        spec:
+          cloneCodebase: true
+          platform:
+            os: Linux
+            arch: Amd64
+          runtime:
+            type: Cloud
+            # xsmall bills 1 credit/min; a healthy run takes about a minute.
+            spec:
+              size: xsmall
+          execution:
+            steps:
+              - step:
+                  type: Run
+                  name: Freshness and smoke test
+                  identifier: check
+                  timeout: 15m
+                  spec:
+                    connectorRef: account.harnessImage
+                    image: python:3.12-slim
+                    shell: Bash
+                    command: |
+                      set -u
+                      sleep "<+pipeline.variables.wait_seconds>"
+                      rc=0
+                      # Both checks always run, so one alert names every problem.
+                      python3 scripts/check_freshness.py || rc=1
+                      python3 scripts/smoke_test.py --manifest web/data-manifest.json \
+                        --attempts "<+pipeline.variables.smoke_attempts>" || rc=1
+                      exit "$rc"

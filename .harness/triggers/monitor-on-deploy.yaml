@@ -1,0 +1,44 @@
+trigger:
+  name: after a data manifest push
+  identifier: scout_monitor_on_manifest
+  enabled: true
+  orgIdentifier: default
+  projectIdentifier: default_project
+  pipelineIdentifier: scout_monitor
+  source:
+    type: Webhook
+    spec:
+      type: Github
+      spec:
+        type: Push
+        spec:
+          connectorRef: account.github_app
+          autoAbortPreviousExecutions: true
+          payloadConditions:
+            - key: targetBranch
+              operator: Equals
+              value: main
+            - key: changedFiles
+              operator: Equals
+              value: web/data-manifest.json
+          headerConditions: []
+          repoName: tcg-scout
+          actions: []
+  # Vercel rebuilds from the new manifest; give it 3 minutes, then retry for 5.
+  inputYaml: |
+    pipeline:
+      identifier: scout_monitor
+      variables:
+        - name: wait_seconds
+          type: String
+          value: "180"
+        - name: smoke_attempts
+          type: String
+          value: "6"
+      properties:
+        ci:
+          codebase:
+            build:
+              type: branch
+              spec:
+                branch: <+trigger.branch>

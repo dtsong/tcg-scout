@@ -296,7 +296,7 @@ def test_step_names_are_harness_safe():
     """Harness rejects step names containing commas or other punctuation."""
     import re
 
-    for name in ("scrape.yaml", "verify.yaml"):
+    for name in ("scrape.yaml", "verify.yaml", "monitor.yaml"):
         for step in _steps(_load(f"pipelines/{name}")):
             assert re.fullmatch(r"[a-zA-Z_][-0-9a-zA-Z_\s]{0,127}", step["name"]), step["name"]
 
@@ -315,3 +315,70 @@ class TestVerifyTrigger:
         assert webhook["spec"]["spec"]["autoAbortPreviousExecutions"] is True
         conditions = webhook["spec"]["spec"]["payloadConditions"]
         assert {"key": "targetBranch", "operator": "Equals", "value": "main"} in conditions
+
+
+class TestMonitorPipeline:
+    """Replaces the GitHub Actions freshness check and post-deploy smoke test."""
+
+    @classmethod
+    def setup_class(cls):
+        cls.doc = _load("pipelines/monitor.yaml")
+        cls.pipeline = cls.doc["pipeline"]
+        cls.steps = _steps(cls.doc)
+
+    def test_identity_and_codebase(self):
+        assert self.pipeline["identifier"] == "scout_monitor"
+        assert self.pipeline["projectIdentifier"] == "default_project"
+        codebase = self.pipeline["properties"]["ci"]["codebase"]
+        assert codebase["connectorRef"] == CODEBASE_CONNECTOR
+        assert codebase["repoName"] == REPO_NAME
+
+    def test_runs_on_the_cheapest_cloud_machine(self):
+        stage = self.pipeline["stages"][0]["stage"]["spec"]
+        assert stage["runtime"] == {"type": "Cloud", "spec": {"size": "xsmall"}}
+
+    def test_runs_both_checks_and_fails_if_either_fails(self):
+        assert [s["identifier"] for s in self.steps] == ["check"]
+        step = self.steps[0]["spec"]
+        assert step["image"].startswith("python:3.12"), "scripts need datetime.UTC (3.11+)"
+        command = step["command"]
+        assert "python3 scripts/check_freshness.py || rc=1" in command
+        assert "python3 scripts/smoke_test.py --manifest web/data-manifest.json" in command
+        assert 'exit "$rc"' in command
+        assert "set -e" not in command, "set -e would skip the smoke test after a stale manifest"
+
+    def test_no_secrets_needed(self):
+        assert "secrets.getValue" not in (HARNESS / "pipelines" / "monitor.yaml").read_text()
+
+
+def _variables(trigger: dict) -> dict:
+    inputs = yaml.safe_load(trigger["inputYaml"])["pipeline"]
+    return {v["name"]: v["value"] for v in inputs["variables"]}
+
+
+class TestMonitorTriggers:
+    def test_twice_daily_on_main_without_waiting(self):
+        trigger = _load("triggers/monitor-cron.yaml")["trigger"]
+        assert trigger["pipelineIdentifier"] == "scout_monitor"
+        assert trigger["enabled"] is True
+        assert trigger["source"]["spec"]["spec"]["expression"] == "0 3,15 * * *"
+        assert _variables(trigger) == {"wait_seconds": "0", "smoke_attempts": "1"}
+
+    def test_manifest_push_waits_for_the_vercel_deploy(self):
+        trigger = _load("triggers/monitor-on-deploy.yaml")["trigger"]
+        assert trigger["pipelineIdentifier"] == "scout_monitor"
+        assert trigger["enabled"] is True
+        spec = trigger["source"]["spec"]["spec"]["spec"]
+        assert spec["connectorRef"] == CODEBASE_CONNECTOR
+        assert spec["repoName"] == REPO_NAME
+        assert {"key": "targetBranch", "operator": "Equals", "value": "main"} in spec[
+            "payloadConditions"
+        ]
+        assert {
+            "key": "changedFiles",
+            "operator": "Equals",
+            "value": "web/data-manifest.json",
+        } in spec["payloadConditions"]
+        variables = _variables(trigger)
+        assert int(variables["wait_seconds"]) >= 90
+        assert int(variables["smoke_attempts"]) > 1
