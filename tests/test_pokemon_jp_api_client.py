@@ -154,7 +154,11 @@ class TestFetchClEvents:
             )
 
         assert len(session.calls) == 1 + len(PokemonJPAPIClient._RETRY_DELAYS_SECONDS)
-        assert slept == [2.0, 4.0, 8.0]
+        assert slept == [2.0, 4.0, 8.0, 16.0, 32.0]
+
+    def test_retry_budget_outlasts_a_cloudflare_403_streak(self):
+        """The 2026-12-17 and 2026-12-20 runs died after 403 streaks of over 14s."""
+        assert sum(PokemonJPAPIClient._RETRY_DELAYS_SECONDS) >= 60
 
     def test_rejected_event_type_is_skipped_and_other_types_still_collected(self):
         """From 2026-10-15 the API answered 400 for ``3:8`` and every scheduled scrape died."""

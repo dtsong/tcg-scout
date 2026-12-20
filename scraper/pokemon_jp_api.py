@@ -178,9 +178,10 @@ class PokemonJPAPIClient:
 
     # Cloudflare occasionally serves transient 403/5xx responses before a clean
     # session is established. One retry was not enough on the 2026-09-17 scheduled
-    # run, so retries back off exponentially: 2s, 4s, 8s (14s worst case).
+    # run, and 14s of backoff was not enough on 2026-12-17 and 2026-12-20, so
+    # retries back off exponentially: 2s, 4s, 8s, 16s, 32s (62s worst case).
     _RETRY_STATUSES = frozenset({403, 429, 500, 502, 503, 504})
-    _RETRY_DELAYS_SECONDS = (2.0, 4.0, 8.0)
+    _RETRY_DELAYS_SECONDS = (2.0, 4.0, 8.0, 16.0, 32.0)
 
     def __init__(self, *, session: Any | None = None) -> None:
         if session is None:
