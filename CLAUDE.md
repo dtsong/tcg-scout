@@ -44,7 +44,7 @@
 - `scout_verify` (`.harness/pipelines/verify.yaml`): on push to main, runs ruff, pytest, tsc, eslint, vitest (no Playwright, credit budget)
 - Account `t3hF1WDtSxaMeIJE_EAy-w` (CLI profile `harness3`), org `default`, project `default_project`; Free plan, 2000 credits/month. Linux bills per minute by size: xsmall 1, small 2, medium 4 (the default). Both scout pipelines pin `size: xsmall`
 - GitHub access uses one GitHub App (App ID 5933354, installation 186048909 on `dtsong`, selected repos). The project connector `github_appraisehq` clones the repo (`repoName: tcg-scout`). `scripts/github_app_token.sh` mints a 1 h token (contents:write, this repo only) from the file secret `github_app_appraisehq` for the release upload and the manifest push. A new repo needs adding to the App installation on GitHub first
-- Migrated from account `jKE_O7LaTmaV8BCJt1ic7w` (profile `candidate-labs`) on 2026-12-20. The old `scout_*` pipelines remain there with their triggers disabled
+- Migrated from account `jKE_O7LaTmaV8BCJt1ic7w` (profile `candidate-labs`) on 2026-12-20. The old `scout_*` pipelines and the repo webhook to that account are deleted; specs and plans dated before 2026-12-20 still name the old account, connector and secret
 - Harness Cloud expires a stage at 30 minutes, whatever the YAML timeout says. The scrape step timeout is 24m to leave room for setup, validate, publish and the cache save. Run 74 (2026-11-25) expired on this cap.
 - Exports run inside `db.snapshot_open_views`, which copies the dedup views into TEMP tables. Without it, the card export took about 6 s per card.
 - State between runs: stage-level Cache Intelligence (key `scout-state`) plus the release; run with `restore_from_release: "true"` to rebuild from the release
